@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>6레인 미니 리듬 게임 (피 25칸 / 6x→10x)</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: #090c18;
+      color: #f4f7ff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+      overflow: hidden;
+    }
+
+    #app {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: radial-gradient(circle at 50% 15%, #1a2448 0%, #0b0f1f 65%, #060811 100%);
+    }
+
+    #hud {
+      z-index: 10;
+      padding: 10px 14px;
+      background: rgba(10, 14, 28, 0.85);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .hud-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: rgba(94, 214, 255, 0.16);
+      color: #7ee2ff;
+      border: 1px solid rgba(94, 214, 255, 0.35);
+    }
+
+    .badge.rapid {
+      background: rgba(255, 92, 168, 0.2);
+      color: #ff9bc8;
+      border-color: rgba(255, 92, 168, 0.45);
+    }
+
+    .stat {
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    #hp-bar {
+      display: grid;
+      grid-template-columns: repeat(25, 1fr);
+      gap: 2px;
+      width: min(320px, 68vw);
+      height: 12px;
+      background: rgba(255, 255, 255, 0.08);
+      padding: 2px;
+      border-radius: 6px;
+    }
+
+    .hp-slot {
+      border-radius: 2px;
+      background: #3be89c;
+      transition: transform 0.12s ease, opacity 0.12s ease;
+    }
+
+    .hp-slot.empty {
+      background: rgba(255, 75, 110, 0.18);
+      opacity: 0.45;
+    }
+
+    button {
+      border: none;
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      color: #fff;
+      background: #2b3a67;
+    }
+
+    button.primary {
+      background: linear-gradient(135deg, #27b8ff, #6b6cff);
+      padding: 12px 24px;
+      font-size: 16px;
+      border-radius: 12px;
+    }
+
+    #stage-wrap {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    #overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(6, 9, 20, 0.78);
+      backdrop-filter: blur(4px);
+      padding: 20px;
+    }
+
+    #overlay.hidden {
+      display: none;
+    }
+
+    .card {
+      max-width: 440px;
+      width: 100%;
+      background: #131b36;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 16px;
+      padding: 22px;
+      text-align: center;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+    }
+
+    .card h2 {
+      margin: 0 0 10px;
+      font-size: 22px;
+    }
+
+    .card p {
+      margin: 6px 0;
+      font-size: 14px;
+      line-height: 1.5;
+      color: #c8d3f0;
+    }
+
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin: 14px 0 18px;
+      text-align: left;
+      font-size: 13px;
+    }
+
+    .summary-item {
+      background: rgba(255, 255, 255, 0.06);
+      padding: 8px 10px;
+      border-radius: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div id="hud">
+      <div class="hud-group">
+        <span id="phase-badge" class="badge">6.0x 슬로우 (0~20초)</span>
+        <span id="time-text" class="stat">시간: 0.0 / 120.0s</span>
+        <span id="score-text" class="stat">점수: 0</span>
+        <span id="combo-text" class="stat">콤보: 0</span>
+      </div>
+      <div class="hud-group">
+        <span id="hp-label" class="stat">피: 25 / 25</span>
+        <div id="hp-bar"></div>
+        <button id="restart-btn" type="button">다시 시작</button>
+      </div>
+    </div>
+
+    <div id="stage-wrap">
+      <canvas id="game-canvas"></canvas>
+
+      <div id="overlay">
+        <div class="card" id="start-card">
+          <h2>6레인 미니 리듬 게임</h2>
+          <p><strong>0~20초:</strong> 6.0x 슬로우 구간</p>
+          <p><strong>20초 이후:</strong> 10.0x 배속 연타 구간 (총 120초)</p>
+          <p><strong>피 25칸</strong> · MISS 시 -1칸 · 조작: <code>S D F J K L</code> 또는 레인 터치</p>
+          <div style="margin-top: 16px;">
+            <button id="start-btn" class="primary" type="button">게임 시작</button>
+          </div>
+        </div>
+
+        <div class="card hidden" id="end-card">
+          <h2 id="end-title">게임 종료</h2>
+          <p id="end-subtitle"></p>
+          <div class="summary-grid" id="end-stats"></div>
+          <button id="retry-btn" class="primary" type="button">다시 도전</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const LANE_COUNT = 6;
+    const KEYS = ["KeyS", "KeyD", "KeyF", "KeyJ", "KeyK", "KeyL"];
+    const KEY_LABELS = ["S", "D", "F", "J", "K", "L"];
+    const MAX_HP = 25;
+    const TOTAL_DURATION = 120;
+    const SWITCH_TIME = 20;
+
+    const canvas = document.getElementById("game-canvas");
+    const ctx = canvas.getContext("2d");
+    const hpBar = document.getElementById("hp-bar");
+    const hpLabel = document.getElementById("hp-label");
+    const phaseBadge = document.getElementById("phase-badge");
+    const timeText = document.getElementById("time-text");
+    const scoreText = document.getElementById("score-text");
+    const comboText = document.getElementById("combo-text");
+    const overlay = document.getElementById("overlay");
+    const startCard = document.getElementById("start-card");
+    const endCard = document.getElementById("end-card");
+    const endTitle = document.getElementById("end-title");
+    const endSubtitle = document.getElementById("end-subtitle");
+    const endStats = document.getElementById("end-stats");
+
+    const hpSlots = [];
+    for (let i = 0; i < MAX_HP; i++) {
+      const div = document.createElement("div");
+      div.className = "hp-slot";
+      hpBar.appendChild(div);
+      hpSlots.push(div);
+    }
+
+    let state = {
+      status: "ready", // ready | playing | gameover | finished
+      hp: MAX_HP,
+      elapsed: 0,
+      lastFrame: 0,
+      score: 0,
+      combo: 0,
+      maxCombo: 0,
+      perfect: 0,
+      great: 0,
+      miss: 0,
+      judgment: "",
+      judgmentTimer: 0,
+      laneFlash: Array(LANE_COUNT).fill(0),
+      notes: []
+    };
+
+    function resizeCanvas() {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+      canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    window.addEventListener("resize", resizeCanvas);
+    resizeCanvas();
+
+    function getSpeedAt(t) {
+      return t < SWITCH_TIME ? 6.0 : 10.0;
+    }
+
+    function generateChart() {
+      const notes = [];
+      let id = 1;
+
+      // 0초 ~ 20초: 6.0x 슬로우 구간
+      let t = 1.2;
+      let prevLane = 2;
+      while (t < SWITCH_TIME - 0.5) {
+        const candidates = [0, 1, 2, 3, 4, 5].filter((l) => Math.abs(l - prevLane) <= 2);
+        const lane = candidates[Math.floor(Math.random() * candidates.length)];
+        const type = Math.random() < 0.2 ? "flick" : "tap";
+        notes.push({
+          id: id++,
+          lane,
+          type,
+          time: Number(t.toFixed(3)),
+          hit: false,
+          missed: false
+        });
+        prevLane = lane;
+        t += 0.65 + Math.random() * 0.45;
+      }
+
+      // 20초 ~ 120초: 10.0x 연타 위주 구간 (두 손가락 기준 인접/교차 연타)
+      t = SWITCH_TIME + 0.3;
+      let streamLane = 2;
+      while (t < TOTAL_DURATION - 0.5) {
+        const roll = Math.random();
+        if (roll < 0.65) {
+          // 연타 구간 (연속 탭)
+          const burstCount = 4 + Math.floor(Math.random() * 5);
+          const stepInterval = 0.14 + Math.random() * 0.06;
+          for (let i = 0; i < burstCount && t < TOTAL_DURATION - 0.5; i++) {
+            if (Math.random() < 0.45) {
+              const delta = Math.random() < 0.5 ? -1 : 1;
+              streamLane = Math.max(0, Math.min(LANE_COUNT - 1, streamLane + delta));
+            }
+            notes.push({
+              id: id++,
+              lane: streamLane,
+              type: i === burstCount - 1 && Math.random() < 0.3 ? "flick" : "tap",
+              time: Number(t.toFixed(3)),
+              hit: false,
+              missed: false
+            });
+            t += stepInterval;
+          }
+          t += 0.18;
+        } else if (roll < 0.88) {
+          // 두 손가락 지그재그 패턴
+          const zigLanes = [1, 2, 3, 4];
+          for (let i = 0; i < 4 && t < TOTAL_DURATION - 0.5; i++) {
+            const lane = zigLanes[(i + Math.floor(Math.random() * 2)) % zigLanes.length];
+            notes.push({
+              id: id++,
+              lane,
+              type: "tap",
+              time: Number(t.toFixed(3)),
+              hit: false,
+              missed: false
+            });
+            t += 0.22;
+          }
+        } else {
+          // 잠깐 호흡 고르기 (짧은 간격)
+          const lane = Math.floor(Math.random() * LANE_COUNT);
+          notes.push({
+            id: id++,
+            lane,
+            type: "flick",
+            time: Number(t.toFixed(3)),
+            hit: false,
+            missed: false
+          });
+          t += 0.38;
+        }
+      }
+
+      return notes;
+    }
+
+    function updateHud() {
+      const isRapid = state.elapsed >= SWITCH_TIME;
+      const spd = getSpeedAt(state.elapsed).toFixed(1);
+      phaseBadge.textContent = isRapid
+        ? `${spd}x 연타 구간 (20초~)`
+        : `${spd}x 슬로우 구간 (0~20초)`;
+      phaseBadge.className = isRapid ? "badge rapid" : "badge";
+
+      timeText.textContent = `시간: ${state.elapsed.toFixed(1)} / ${TOTAL_DURATION.toFixed(1)}s`;
+      scoreText.textContent = `점수: ${state.score.toLocaleString()}`;
+      comboText.textContent = `콤보: ${state.combo}`;
+      hpLabel.textContent = `피: ${state.hp} / ${MAX_HP}`;
+
+      for (let i = 0; i < MAX_HP; i++) {
+        hpSlots[i].className = i < state.hp ? "hp-slot" : "hp-slot empty";
+      }
+    }
+
+    function startGame() {
+      resizeCanvas();
+      state = {
+        status: "playing",
+        hp: MAX_HP,
+        elapsed: 0,
+        lastFrame: performance.now(),
+        score: 0,
+        combo: 0,
+        maxCombo: 0,
+        perfect: 0,
+        great: 0,
+        miss: 0,
+        judgment: "",
+        judgmentTimer: 0,
+        laneFlash: Array(LANE_COUNT).fill(0),
+        notes: generateChart()
+      };
+      overlay.classList.add("hidden");
+      startCard.classList.add("hidden");
+      endCard.classList.add("hidden");
+      updateHud();
+      requestAnimationFrame(loop);
+    }
+
+    function finishGame(reason) {
+      state.status = reason; // gameover | finished
+      overlay.classList.remove("hidden");
+      startCard.classList.add("hidden");
+      endCard.classList.remove("hidden");
+
+      endTitle.textContent = reason === "gameover" ? "GAME OVER" : "120초 완주!";
+      endSubtitle.textContent =
+        reason === "gameover"
+          ? "피 25칸이 모두 소진되었어요."
+          : "6x 슬로우와 10x 연타 구간을 모두 마쳤어요!";
+
+      endStats.innerHTML = `
+        <div class="summary-item">최종 점수: <strong>${state.score.toLocaleString()}</strong></div>
+        <div class="summary-item">최대 콤보: <strong>${state.maxCombo}</strong></div>
+        <div class="summary-item">PERFECT / GREAT: <strong>${state.perfect} / ${state.great}</strong></div>
+        <div class="summary-item">MISS (피 감소): <strong>${state.miss}</strong></div>
+      `;
+    }
+
+    function registerMiss(text = "MISS") {
+      state.hp = Math.max(0, state.hp - 1);
+      state.combo = 0;
+      state.miss += 1;
+      state.judgment = text;
+      state.judgmentTimer = 0.45;
+      updateHud();
+      if (state.hp <= 0) {
+        finishGame("gameover");
+      }
+    }
+
+    function hitLane(laneIndex) {
+      if (state.status !== "playing") return;
+      state.laneFlash[laneIndex] = 1.0;
+
+      const hitWindow = 0.16; // 초 단위 판정 범위
+      let bestNote = null;
+      let bestDiff = Infinity;
+
+      for (const n of state.notes) {
+        if (n.hit || n.missed || n.lane !== laneIndex) continue;
+        const diff = Math.abs(n.time - state.elapsed);
+        if (diff <= hitWindow && diff < bestDiff) {
+          bestDiff = diff;
+          bestNote = n;
+        }
+      }
+
+      if (bestNote) {
+        bestNote.hit = true;
+        state.combo += 1;
+        if (state.combo > state.maxCombo) state.maxCombo = state.combo;
+
+        if (bestDiff <= 0.065) {
+          state.perfect += 1;
+          state.score += 100 + Math.min(200, state.combo * 2);
+          state.judgment = "PERFECT";
+        } else {
+          state.great += 1;
+          state.score += 60 + Math.min(120, state.combo);

@@ -469,3 +469,190 @@
         } else {
           state.great += 1;
           state.score += 60 + Math.min(120, state.combo);
+          state.judgment = "GREAT";
+        }
+        state.judgmentTimer = 0.35;
+        updateHud();
+      } else {
+        // 노트가 없는 타이밍에 헛누름 시 판정 표시만 살짝
+        state.judgment = "EMPTY";
+        state.judgmentTimer = 0.2;
+      }
+    }
+
+    function draw() {
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      ctx.clearRect(0, 0, w, h);
+
+      const topY = h * 0.1;
+      const hitY = h * 0.84;
+      const topHalfW = w * 0.22;
+      const botHalfW = w * 0.46;
+      const centerX = w * 0.5;
+
+      // 사다리꼴 레인 배경
+      ctx.beginPath();
+      ctx.moveTo(centerX - topHalfW, topY);
+      ctx.lineTo(centerX + topHalfW, topY);
+      ctx.lineTo(centerX + botHalfW, h);
+      ctx.lineTo(centerX - botHalfW, h);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(18, 26, 54, 0.72)";
+      ctx.fill();
+
+      // 레인 구분선 및 하단 터치 존
+      for (let i = 0; i <= LANE_COUNT; i++) {
+        const ratio = i / LANE_COUNT;
+        const tx = centerX - topHalfW + ratio * (topHalfW * 2);
+        const bx = centerX - botHalfW + ratio * (botHalfW * 2);
+        ctx.beginPath();
+        ctx.moveTo(tx, topY);
+        ctx.lineTo(bx, h);
+        ctx.strokeStyle = "rgba(155, 190, 255, 0.22)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+
+      for (let i = 0; i < LANE_COUNT; i++) {
+        const r0 = i / LANE_COUNT;
+        const r1 = (i + 1) / LANE_COUNT;
+        const bx0 = centerX - botHalfW + r0 * (botHalfW * 2);
+        const bx1 = centerX - botHalfW + r1 * (botHalfW * 2);
+
+        if (state.laneFlash[i] > 0) {
+          ctx.fillStyle = `rgba(88, 224, 255, ${0.28 * state.laneFlash[i]})`;
+          ctx.fillRect(bx0, topY, bx1 - bx0, h - topY);
+        }
+
+        // 키 힌트 라벨
+        ctx.fillStyle = "rgba(235, 244, 255, 0.75)";
+        ctx.font = "700 14px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(KEY_LABELS[i], (bx0 + bx1) / 2, h - 18);
+      }
+
+      // 판정선
+      ctx.beginPath();
+      ctx.moveTo(centerX - botHalfW, hitY);
+      ctx.lineTo(centerX + botHalfW, hitY);
+      ctx.strokeStyle = "#5ae6ff";
+      ctx.lineWidth = 4;
+      ctx.stroke();
+
+      // 노트 렌더링 (현재 배속에 따라 시야 시간 조절)
+      const currentSpeed = getSpeedAt(state.elapsed);
+      const lookahead = 2.6 / (currentSpeed / 6.0);
+
+      for (const n of state.notes) {
+        if (n.hit || n.missed) continue;
+        const dt = n.time - state.elapsed;
+        if (dt > lookahead || dt < -0.25) continue;
+
+        const progress = 1 - dt / lookahead;
+        const y = topY + progress * (hitY - topY);
+        const halfSpan = topHalfW + progress * (botHalfW - topHalfW);
+        const laneW = (halfSpan * 2) / LANE_COUNT;
+        const x = centerX - halfSpan + n.lane * laneW;
+        const noteH = Math.max(10, 10 + progress * 16);
+
+        ctx.fillStyle = n.type === "flick" ? "#ff6bb5" : "#4fe3ff";
+        ctx.fillRect(x + laneW * 0.08, y - noteH / 2, laneW * 0.84, noteH);
+
+        if (n.type === "flick") {
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "700 11px sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("▲", x + laneW * 0.5, y + 4);
+        }
+      }
+
+      // 판정 텍스트
+      if (state.judgmentTimer > 0 && state.judgment) {
+        ctx.fillStyle =
+          state.judgment === "PERFECT"
+            ? "#6bf5ff"
+            : state.judgment === "GREAT"
+            ? "#8aff9e"
+            : "#ff7b9c";
+        ctx.font = "900 24px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(state.judgment, centerX, h * 0.42);
+      }
+    }
+
+    function loop(now) {
+      if (state.status !== "playing") return;
+      const dt = Math.min(0.05, (now - state.lastFrame) / 1000);
+      state.lastFrame = now;
+      state.elapsed += dt;
+
+      for (let i = 0; i < LANE_COUNT; i++) {
+        state.laneFlash[i] = Math.max(0, state.laneFlash[i] - dt * 6);
+      }
+      if (state.judgmentTimer > 0) {
+        state.judgmentTimer = Math.max(0, state.judgmentTimer - dt);
+      }
+
+      // 놓친 노트 판정
+      const missWindow = 0.16;
+      for (const n of state.notes) {
+        if (!n.hit && !n.missed && state.elapsed - n.time > missWindow) {
+          n.missed = true;
+          registerMiss("MISS");
+          if (state.status !== "playing") return;
+        }
+      }
+
+      updateHud();
+      draw();
+
+      if (state.elapsed >= TOTAL_DURATION) {
+        finishGame("finished");
+        return;
+      }
+
+      requestAnimationFrame(loop);
+    }
+
+    window.addEventListener("keydown", (e) => {
+      if (e.repeat) return;
+      const idx = KEYS.indexOf(e.code);
+      if (idx !== -1) {
+        hitLane(idx);
+      }
+    });
+
+    canvas.addEventListener("pointerdown", (e) => {
+      if (state.status !== "playing") return;
+      const rect = canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const w = rect.width;
+      const topY = rect.height * 0.1;
+      const hitY = rect.height * 0.84;
+      const topHalfW = w * 0.22;
+      const botHalfW = w * 0.46;
+      const centerX = w * 0.5;
+
+      const y = e.clientY - rect.top;
+      const progress = Math.max(0, Math.min(1.2, (y - topY) / Math.max(1, hitY - topY)));
+      const halfSpan = topHalfW + progress * (botHalfW - topHalfW);
+      const leftEdge = centerX - halfSpan;
+      const laneW = (halfSpan * 2) / LANE_COUNT;
+      const laneIdx = Math.floor((x - leftEdge) / laneW);
+
+      if (laneIdx >= 0 && laneIdx < LANE_COUNT) {
+        hitLane(laneIdx);
+      }
+    });
+
+    document.getElementById("start-btn").addEventListener("click", startGame);
+    document.getElementById("retry-btn").addEventListener("click", startGame);
+    document.getElementById("restart-btn").addEventListener("click", startGame);
+
+    updateHud();
+    draw();
+  </script>
+</body>
+</html>
+
